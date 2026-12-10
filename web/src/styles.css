@@ -519,3 +519,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 .sweat { animation: sweat 0.8s ease-in infinite; }
 @keyframes sweat { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(8px, 22px); opacity: 0; } }
 .sketching .stage-status { animation: pop 0.3s ease-out; }
+
+.voice-tag { color: var(--gold); font-weight: 700; }

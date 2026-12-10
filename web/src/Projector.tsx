@@ -187,7 +187,7 @@ export function Projector() {
             <div className="pj-stage">
               <Stage n={current} playKey={playKey} />
             </div>
-            <p className="pj-prompt">“{current.prompt}”</p>
+            <p className="pj-prompt">“{current.prompt}”{current.voice && <span className="voice-tag"> · 🎙️ Narrated by {current.voice}</span>}</p>
             <p className="pj-subtitle" key={subtitle}>
               {subtitle}
             </p>

@@ -120,7 +120,7 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
         />
       )}
       <h2 className="film-title">{n.title}</h2>
-      <p className="prompt">“{n.prompt}”</p>
+      <p className="prompt">“{n.prompt}”{n.voice && <span className="voice-tag"> · 🎙️ Narrated by {n.voice}</span>}</p>
       <p className="narration">{n.narration}</p>
       <div className="actions">
         <button onClick={play}>{playing ? "↻ Replay" : "▶ Play"}</button>

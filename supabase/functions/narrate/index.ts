@@ -5,7 +5,17 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
-const VOICE_ID = Deno.env.get("ELEVENLABS_VOICE_ID") ?? "JBFqnCBsd6RMkjVDRZzb";
+// The cast: ElevenLabs premade voices, each with a narrator persona Claude writes for.
+type Voice = { id: string; name: string; persona: string };
+const DEFAULT_VOICE: Voice = { id: "JBFqnCBsd6RMkjVDRZzb", name: "George", persona: "a warm British nature-documentary narrator" };
+const VOICES: Voice[] = [
+  DEFAULT_VOICE,
+  { id: "nPczCjzI2devNBz1zQrb", name: "Brian", persona: "a deep American movie-trailer announcer" },
+  { id: "onwK4e9ZLuTAKqWW03F9", name: "Daniel", persona: "a deadly serious British breaking-news anchor" },
+  { id: "pNInz6obpgDQGcFmaJgB", name: "Adam", persona: "a booming sports commentator calling the play of the century" },
+  { id: "XB0fDUnXU5powFXDhCwa", name: "Charlotte", persona: "a sultry 1940s film-noir detective" },
+];
+const pickVoice = () => VOICES[Math.floor(Math.random() * VOICES.length)];
 const TTS_MODEL = Deno.env.get("ELEVENLABS_MODEL") ?? "eleven_v4"; // supports [audio tags]
 const TTS_FALLBACK = "eleven_multilingual_v2";
 const RATE_LIMIT = Number(Deno.env.get("RATE_LIMIT_PER_10MIN") ?? "8");
@@ -62,7 +72,7 @@ Rules:
 
 type Script = { title: string; narration: string; visual_plan: string };
 
-async function writeScript(prompt: string): Promise<Script> {
+async function writeScript(prompt: string, voice: Voice): Promise<Script> {
   const text = await claude({
     max_tokens: 4000,
     system: SCRIPT_SYSTEM,
@@ -82,7 +92,10 @@ async function writeScript(prompt: string): Promise<Script> {
         },
       },
     },
-    messages: [{ role: "user", content: `The moment: ${prompt}` }],
+    messages: [{
+      role: "user",
+      content: `Today's narrator is ${voice.persona}. Write the narration in that persona's style and pick audio tags that fit it.\nThe moment: ${prompt}`,
+    }],
   });
   return JSON.parse(text);
 }
@@ -91,9 +104,9 @@ async function writeScript(prompt: string): Promise<Script> {
 // "[whispers] It was... [shouting] DARK" -> "It was... DARK" (for display, animator and fallback TTS)
 const stripTags = (s: string) => s.replace(/\[[^\]]*\]/g, " ").replace(/\s{2,}/g, " ").trim();
 
-async function tts(body: Record<string, unknown>): Promise<Uint8Array> {
+async function tts(voiceId: string, body: Record<string, unknown>): Promise<Uint8Array> {
   const res = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}?output_format=mp3_44100_128`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`,
     {
       method: "POST",
       headers: {
@@ -109,17 +122,18 @@ async function tts(body: Record<string, unknown>): Promise<Uint8Array> {
 }
 
 // Expressive model with audio tags first; if it fails, the proven model with clean text.
-async function speak(tagged: string): Promise<{ audio: Uint8Array; model: string }> {
+// Fallback also switches to the default voice, which is known to work.
+async function speak(tagged: string, voice: Voice = DEFAULT_VOICE): Promise<{ audio: Uint8Array; model: string; voice: Voice }> {
   try {
-    return { audio: await tts({ text: tagged, model_id: TTS_MODEL }), model: TTS_MODEL };
+    return { audio: await tts(voice.id, { text: tagged, model_id: TTS_MODEL }), model: TTS_MODEL, voice };
   } catch (e) {
-    console.error("expressive TTS failed, falling back", e);
-    const audio = await tts({
+    console.error(`expressive TTS failed (${voice.name}), falling back`, e);
+    const audio = await tts(DEFAULT_VOICE.id, {
       text: stripTags(tagged),
       model_id: TTS_FALLBACK,
       voice_settings: { stability: 0.35, similarity_boost: 0.8, style: 0.6 },
     });
-    return { audio, model: TTS_FALLBACK };
+    return { audio, model: TTS_FALLBACK, voice: DEFAULT_VOICE };
   }
 }
 
@@ -221,6 +235,19 @@ Deno.serve(async (req) => {
       if (!adminToken || req.headers.get("x-admin-token") !== adminToken) return json({ error: "forbidden" }, 403);
       return json(await revoice(String(body.revoice)));
     }
+    if (body.voicetest) {
+      if (!adminToken || req.headers.get("x-admin-token") !== adminToken) return json({ error: "forbidden" }, 403);
+      const results = [];
+      for (const v of VOICES) {
+        try {
+          const a = await tts(v.id, { text: "[excited] Testing!", model_id: TTS_MODEL });
+          results.push({ name: v.name, ok: true, bytes: a.byteLength });
+        } catch (e) {
+          results.push({ name: v.name, ok: false, error: String((e as Error).message).slice(0, 120) });
+        }
+      }
+      return json(results);
+    }
     const { prompt } = body;
     const moment = typeof prompt === "string" ? prompt.trim() : "";
     if (moment.length < 3 || moment.length > 200) {
@@ -238,8 +265,9 @@ Deno.serve(async (req) => {
     }
     await supabase.from("request_log").insert({ ip_hash: ipHash });
 
-    const tagged = await writeScript(moment);
-    const { audio, model: ttsModel } = await speak(tagged.narration);
+    const cast = pickVoice();
+    const tagged = await writeScript(moment, cast);
+    const { audio, model: ttsModel, voice } = await speak(tagged.narration, cast);
     // Viewers and the animator see the clean text; only the voice gets the tags.
     const script = { ...tagged, narration: stripTags(tagged.narration) };
     // mp3 at 128 kbps -> 16,000 bytes per second
@@ -257,11 +285,12 @@ Deno.serve(async (req) => {
       prompt: moment,
       title: script.title,
       narration: script.narration,
+      voice: voice.name,
       visual_plan: script.visual_plan,
       audio_url,
       duration_s: durationS,
       status: "animating",
-    }).select("id, created_at, prompt, title, narration, audio_url, duration_s, svg, status, claps").single();
+    }).select("id, created_at, prompt, title, narration, voice, audio_url, duration_s, svg, status, claps").single();
     if (error) throw error;
 
     // Draw the animation after responding, so the voice plays right away.

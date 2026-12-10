@@ -11,6 +11,7 @@ export type Narration = {
   prompt: string;
   title: string;
   narration: string;
+  voice: string | null;
   audio_url: string | null;
   duration_s: number;
   svg: string | null;
@@ -19,7 +20,7 @@ export type Narration = {
 };
 
 export const COLUMNS =
-  "id, created_at, prompt, title, narration, audio_url, duration_s, svg, status, claps";
+  "id, created_at, prompt, title, narration, voice, audio_url, duration_s, svg, status, claps";
 
 export const fetchOne = async (id: string) =>
   (await supabase.from("narrations").select(COLUMNS).eq("id", id).single()).data as Narration | null;
