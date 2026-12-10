@@ -20,3 +20,8 @@ export type Narration = {
 
 export const COLUMNS =
   "id, created_at, prompt, title, narration, audio_url, duration_s, svg, status, claps";
+
+export const fetchOne = async (id: string) =>
+  (await supabase.from("narrations").select(COLUMNS).eq("id", id).single()).data as Narration | null;
+
+export const svgDataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

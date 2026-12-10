@@ -212,6 +212,7 @@ Deno.serve(async (req) => {
     if (e instanceof RefusalError) {
       return json({ error: "Even the narrator has limits. Try a different moment." }, 422);
     }
-    return json({ error: "The narrator choked on their lines. Try again." }, 500);
+    const detail = String((e as Error)?.message ?? e).slice(0, 300);
+    return json({ error: "The narrator choked on their lines. Try again.", detail }, 500);
   }
 });

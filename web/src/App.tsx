@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { COLUMNS, supabase, type Narration } from "./supabase";
+import { COLUMNS, fetchOne, supabase, svgDataUrl, type Narration } from "./supabase";
+import { useQr } from "./qr";
+import { Projector } from "./Projector";
+import { Stage } from "./stage";
 
 const EXAMPLES = [
   "Waiting for npm install to finish",
@@ -20,10 +23,6 @@ const LOADING_LINES = [
   "Warming up the dramatic pause…",
 ];
 
-const fetchOne = async (id: string) =>
-  (await supabase.from("narrations").select(COLUMNS).eq("id", id).single()).data as Narration | null;
-
-const svgDataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 // Keep one narration fresh until its animation finishes drawing.
 function useNarration(initial: Narration | null, id?: string) {
@@ -46,22 +45,6 @@ function useNarration(initial: Narration | null, id?: string) {
     };
   }, [id, initial]);
   return [n, setN] as const;
-}
-
-function Stage({ n, playKey }: { n: Narration; playKey: number }) {
-  if (n.svg) {
-    const doc = `<!doctype html><html><head><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}svg{width:100%;height:100%;display:block}</style></head><body>${n.svg}</body></html>`;
-    // sandbox="" blocks all scripts; key remount restarts the CSS animation in sync with audio.
-    return <iframe key={playKey} className="stage-frame" sandbox="" srcDoc={doc} title={n.title} />;
-  }
-  return (
-    <div className="stage-placeholder">
-      <div className="title-card">{n.title}</div>
-      <div className="stage-status">
-        {n.status === "animating" ? "🎨 The animator is sketching furiously…" : "🎞️ (the animator walked off set)"}
-      </div>
-    </div>
-  );
 }
 
 function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: string; autoFocus?: boolean }) {
@@ -292,6 +275,7 @@ function Home() {
       {current && <Player key={current.id} initial={current} autoFocus />}
 
       <Wall onPick={(n) => setCurrent(n)} />
+      <Footer />
     </>
   );
 }
@@ -314,7 +298,24 @@ function SharePage({ id }: { id: string }) {
   );
 }
 
+function Footer() {
+  const qr = useQr(location.origin, 160);
+  return (
+    <footer className="footer">
+      {qr && <img className="footer-qr" src={qr} alt="QR code to open Epic Narrator" />}
+      <div>
+        <div className="footer-title">📱 Open on your phone</div>
+        <div className="footer-url">{location.host}</div>
+        <a className="footer-link" href="/wall">
+          📽️ Projector mode
+        </a>
+      </div>
+    </footer>
+  );
+}
+
 export default function App() {
+  if (/^\/wall\/?$/.test(location.pathname)) return <Projector />;
   const m = location.pathname.match(/^\/n\/([0-9a-f-]{36})/i);
   return <main>{m ? <SharePage id={m[1]} /> : <Home />}</main>;
 }
