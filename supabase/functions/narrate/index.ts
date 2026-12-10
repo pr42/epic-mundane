@@ -6,7 +6,8 @@ declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
 const VOICE_ID = Deno.env.get("ELEVENLABS_VOICE_ID") ?? "JBFqnCBsd6RMkjVDRZzb";
-const TTS_MODEL = Deno.env.get("ELEVENLABS_MODEL") ?? "eleven_multilingual_v2";
+const TTS_MODEL = Deno.env.get("ELEVENLABS_MODEL") ?? "eleven_v4"; // supports [audio tags]
+const TTS_FALLBACK = "eleven_multilingual_v2";
 const RATE_LIMIT = Number(Deno.env.get("RATE_LIMIT_PER_10MIN") ?? "8");
 
 const anthropic = new Anthropic(); // reads ANTHROPIC_API_KEY
@@ -49,7 +50,9 @@ const SCRIPT_SYSTEM = `You are the world's most overdramatic narrator: half natu
 The user gives you a mundane, everyday moment. Turn it into an absurdly epic narration.
 
 Rules:
-- narration: 35-50 words, written to be read aloud. Short punchy sentences. Use pauses ("..."), one dramatic reveal, and a funny anticlimactic final line.
+- narration: 35-50 spoken words, written to be read aloud. Short punchy sentences. Use pauses ("..."), one dramatic reveal, and a funny anticlimactic final line.
+- The narration is performed by an expressive voice model that understands audio tags in square brackets. Direct the performance with 4-7 tags, each placed right before the words it affects. Make the emotional arc swing wildly for comedy: e.g. open with [Deep, gravelly movie-trailer voice], build with [whispers] or [Building intensity], peak with [shouting] or [gasps], then deflate with [sighs], [deadpan] or [laughs]. Other good tags: [excited], [nervously], [Brief pause], [sarcastic], [crying], [mischievously].
+- Use CAPS on one or two words for emphasis. Never describe emotions outside of brackets (anything outside brackets is spoken aloud).
 - title: a movie-poster title, 2-5 words.
 - visual_plan: 3-4 scenes for a simple cartoon animator, one line each, describing what is on screen in order. Concrete objects and simple characters only.
 - Keep it PG-13 and good-natured. Never name or mock real private individuals.
@@ -83,7 +86,10 @@ async function writeScript(prompt: string): Promise<Script> {
 }
 
 // ---------- Step 2: the voice ----------
-async function speak(text: string): Promise<Uint8Array> {
+// "[whispers] It was... [shouting] DARK" -> "It was... DARK" (for display, animator and fallback TTS)
+const stripTags = (s: string) => s.replace(/\[[^\]]*\]/g, " ").replace(/\s{2,}/g, " ").trim();
+
+async function tts(body: Record<string, unknown>): Promise<Uint8Array> {
   const res = await fetch(
     `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}?output_format=mp3_44100_128`,
     {
@@ -93,15 +99,26 @@ async function speak(text: string): Promise<Uint8Array> {
         "Content-Type": "application/json",
         Accept: "audio/mpeg",
       },
-      body: JSON.stringify({
-        text,
-        model_id: TTS_MODEL,
-        voice_settings: { stability: 0.35, similarity_boost: 0.8, style: 0.6 },
-      }),
+      body: JSON.stringify(body),
     },
   );
-  if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return new Uint8Array(await res.arrayBuffer());
+}
+
+// Expressive model with audio tags first; if it fails, the proven model with clean text.
+async function speak(tagged: string): Promise<{ audio: Uint8Array; model: string }> {
+  try {
+    return { audio: await tts({ text: tagged, model_id: TTS_MODEL }), model: TTS_MODEL };
+  } catch (e) {
+    console.error("expressive TTS failed, falling back", e);
+    const audio = await tts({
+      text: stripTags(tagged),
+      model_id: TTS_FALLBACK,
+      voice_settings: { stability: 0.35, similarity_boost: 0.8, style: 0.6 },
+    });
+    return { audio, model: TTS_FALLBACK };
+  }
 }
 
 // ---------- Step 3: the animation ----------
@@ -179,8 +196,10 @@ Deno.serve(async (req) => {
     }
     await supabase.from("request_log").insert({ ip_hash: ipHash });
 
-    const script = await writeScript(moment);
-    const audio = await speak(script.narration);
+    const tagged = await writeScript(moment);
+    const { audio, model: ttsModel } = await speak(tagged.narration);
+    // Viewers and the animator see the clean text; only the voice gets the tags.
+    const script = { ...tagged, narration: stripTags(tagged.narration) };
     // mp3 at 128 kbps -> 16,000 bytes per second
     const durationS = Math.max(6, Math.min(40, audio.byteLength / 16000));
 
@@ -206,7 +225,7 @@ Deno.serve(async (req) => {
     // Draw the animation after responding, so the voice plays right away.
     EdgeRuntime.waitUntil(animate(id, script, durationS));
 
-    return json(row);
+    return json({ ...row, tts_model: ttsModel, spoken: tagged.narration });
   } catch (e) {
     console.error(e);
     if (e instanceof RefusalError) {
