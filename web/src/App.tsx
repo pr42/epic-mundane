@@ -399,15 +399,7 @@ function Home() {
         <p>Your most boring moment, narrated like a blockbuster.</p>
       </header>
       <Featured />
-      <header className="hero hero-how">
-        <ol className="how">
-          <li>✍️ Type something mundane</li>
-          <li>🧠 Claude writes an overdramatic script</li>
-          <li>🎙️ ElevenLabs gives it a trailer voice</li>
-          <li>🎨 Claude hand-draws a cartoon to match</li>
-          <li>⚡ Supabase stores it and puts it on the live wall</li>
-        </ol>
-      </header>
+      <p className="instruction">✍️ Type the most boring thing you did today. We’ll make it sound like the fate of humanity depends on it.</p>
 
       <form
         className="composer"
