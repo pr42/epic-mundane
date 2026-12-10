@@ -48,11 +48,21 @@ function useNarration(initial: Narration | null, id?: string) {
   return [n, setN] as const;
 }
 
+const fmt = (t: number) => {
+  const s = Math.max(0, Math.floor(t || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
 function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: string; autoFocus?: boolean }) {
   const [n, setN] = useNarration(initial, id);
   const audio = useRef<HTMLAudioElement>(null);
-  const [playKey, setPlayKey] = useState(0);
+  const frame = useRef<HTMLIFrameElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [time, setTime] = useState(0);
+  const [dur, setDur] = useState(0);
+  const [showUi, setShowUi] = useState(true);
+  const hideTimer = useRef<number | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const [clapped, setClapped] = useState(false);
   const [full, setFull] = useState(false);
@@ -75,9 +85,66 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
     };
   }, [full]);
 
+  useEffect(() => {
+    if (autoFocus && n) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [autoFocus, n?.id]);
+
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
+
+  if (!n) return <div className="player loading">Loading the premiere…</div>;
+
+  // The cartoon's CSS animations live in a script-less same-origin iframe, so we can drive
+  // them with the Web Animations API and keep them locked to the audio clock.
+  function anims(): Animation[] {
+    try {
+      return frame.current?.contentDocument?.getAnimations() ?? [];
+    } catch {
+      return [];
+    }
+  }
+  function sync() {
+    const a = audio.current;
+    if (!a) return;
+    const t = a.currentTime * 1000;
+    for (const x of anims()) {
+      x.currentTime = t;
+      a.paused ? x.pause() : x.play();
+    }
+  }
+  function onFrameLoad() {
+    if (started) sync();
+  }
+
+  function poke() {
+    setShowUi(true);
+    clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setShowUi(false), 2500);
+  }
+
+  function toggle() {
+    const a = audio.current;
+    if (!a) return;
+    poke();
+    if (a.paused) {
+      if (a.ended || (dur && a.currentTime >= dur - 0.05)) a.currentTime = 0;
+      setStarted(true);
+      a.play().catch(() => {});
+    } else a.pause();
+  }
+
+  function seek(v: number) {
+    const a = audio.current;
+    if (!a) return;
+    setStarted(true);
+    a.currentTime = v;
+    setTime(v);
+    sync();
+    poke();
+  }
+
   async function enterFull() {
     setFull(true);
-    play();
+    if (audio.current?.paused) toggle();
     try {
       await stageRef.current?.requestFullscreen?.();
       await (screen.orientation as any)?.lock?.("landscape");
@@ -92,27 +159,6 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
       (screen.orientation as any)?.unlock?.();
     } catch {}
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  }
-
-  useEffect(() => {
-    if (autoFocus && n) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [autoFocus, n?.id]);
-
-  // When the animation arrives mid-playback, restart both in sync.
-  const hadSvg = useRef(!!n?.svg);
-  useEffect(() => {
-    if (n?.svg && !hadSvg.current && playing) play();
-    hadSvg.current = !!n?.svg;
-  }, [n?.svg]);
-
-  if (!n) return <div className="player loading">Loading the premiere…</div>;
-
-  function play() {
-    const a = audio.current;
-    if (!a) return;
-    a.currentTime = 0;
-    a.play();
-    setPlayKey((k) => k + 1);
   }
 
   async function share() {
@@ -137,40 +183,82 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
     await supabase.rpc("clap", { narration_id: n!.id });
   }
 
+  const total = dur || n.duration_s || 0;
+  const uiVisible = showUi || !playing;
+
   return (
     <div className="player" ref={ref}>
-      <div className={`stage${full ? " full" : ""}`} ref={stageRef} onClick={play}>
-        <Stage n={n} playKey={playKey} />
+      <div
+        className={`stage${full ? " full" : ""}${uiVisible ? "" : " ui-hidden"}`}
+        ref={stageRef}
+        onClick={toggle}
+        onMouseMove={poke}
+      >
+        <Stage n={n} frameRef={frame} onFrameLoad={onFrameLoad} />
         {!playing && (
-          <button className="play-overlay" aria-label="Play">
-            ▶
+          <button className="play-overlay" aria-label={started ? "Resume" : "Play"}>
+            {started && time >= total - 0.1 ? "↻" : "▶"}
           </button>
         )}
-        <button
-          className="fs-btn"
-          aria-label={full ? "Exit full screen" : "Full screen"}
-          onClick={(e) => {
-            e.stopPropagation();
-            full ? exitFull() : enterFull();
-          }}
-        >
-          {full ? "✕" : "⛶"}
-        </button>
+        <div className="controls" onClick={(e) => e.stopPropagation()}>
+          <button className="ctl" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
+            {playing ? "❚❚" : "▶"}
+          </button>
+          <span className="ctl-time">
+            {fmt(time)} / {fmt(total)}
+          </span>
+          <input
+            className="seek"
+            type="range"
+            min={0}
+            max={total || 1}
+            step={0.05}
+            value={Math.min(time, total || 1)}
+            onChange={(e) => seek(Number(e.target.value))}
+            aria-label="Seek"
+            style={{ ["--p" as any]: `${total ? (Math.min(time, total) / total) * 100 : 0}%` }}
+          />
+          <button
+            className="ctl"
+            aria-label={full ? "Exit full screen" : "Full screen"}
+            onClick={() => (full ? exitFull() : enterFull())}
+          >
+            {full ? "✕" : "⛶"}
+          </button>
+        </div>
       </div>
       {n.audio_url && (
         <audio
           ref={audio}
           src={n.audio_url}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
+          preload="metadata"
+          onLoadedMetadata={(e) => isFinite(e.currentTarget.duration) && setDur(e.currentTarget.duration)}
+          onPlay={() => {
+            setPlaying(true);
+            sync();
+          }}
+          onPause={() => {
+            setPlaying(false);
+            sync();
+          }}
+          onSeeked={sync}
+          onTimeUpdate={(e) => {
+            const t = e.currentTarget.currentTime;
+            setTime(t);
+            const x = anims()[0];
+            if (x && typeof x.currentTime === "number" && Math.abs(x.currentTime - t * 1000) > 250) sync();
+          }}
+          onEnded={() => {
+            setPlaying(false);
+            setShowUi(true);
+          }}
         />
       )}
       <h2 className="film-title">{n.title}</h2>
       <p className="prompt">“{n.prompt}”{n.voice && <span className="voice-tag"> · 🎙️ Narrated by {n.voice}</span>}</p>
       <p className="narration">{n.narration}</p>
       <div className="actions">
-        <button onClick={play}>{playing ? "↻ Replay" : "▶ Play"}</button>
+        <button onClick={toggle}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
         <button onClick={clap} className={clapped ? "pop" : ""}>
           👏 {n.claps}
         </button>

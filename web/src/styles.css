@@ -565,17 +565,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 /* Full screen stage */
-.fs-btn {
-  position: absolute; right: 8px; bottom: 8px; z-index: 3;
-  width: 38px; height: 38px; border-radius: 8px; border: 0;
-  background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 20px; line-height: 1;
-}
 .stage.full {
   position: fixed; inset: 0; z-index: 300;
   width: 100vw; height: 100vh; height: 100dvh;
   aspect-ratio: auto; border-radius: 0; background: #000;
 }
-.stage.full .fs-btn { top: 12px; right: 12px; bottom: auto; width: 44px; height: 44px; font-size: 22px; }
 .stage:fullscreen { aspect-ratio: auto; border-radius: 0; }
 @media (orientation: portrait) {
   .stage.full {
@@ -583,4 +577,44 @@ button:disabled { opacity: 0.5; cursor: default; }
     width: 100vh; width: 100dvh; height: 100vw;
     transform: translate(-50%, -50%) rotate(90deg);
   }
+}
+
+/* Player controls */
+.controls {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+  display: flex; align-items: center; gap: 10px;
+  padding: 22px 12px 10px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  transition: opacity .25s;
+  cursor: default;
+}
+.stage.ui-hidden { cursor: none; }
+.stage.ui-hidden .controls { opacity: 0; pointer-events: none; }
+.ctl {
+  width: 36px; height: 36px; flex: none; border: 0; border-radius: 8px;
+  background: transparent; color: #fff; font-size: 18px; line-height: 1;
+}
+.ctl:hover { background: rgba(255, 255, 255, 0.15); }
+.ctl-time { color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seek {
+  flex: 1; min-width: 0; height: 18px; margin: 0; background: transparent;
+  -webkit-appearance: none; appearance: none; cursor: pointer;
+}
+.seek::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 3px;
+  background: linear-gradient(to right, var(--gold) var(--p), rgba(255,255,255,.3) var(--p));
+}
+.seek::-moz-range-track { height: 5px; border-radius: 3px; background: rgba(255,255,255,.3); }
+.seek::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--gold); }
+.seek::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--gold); margin-top: -4.5px; border: 0;
+}
+.seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--gold); border: 0; }
+.stage.full .controls { padding: 30px 20px 16px; }
+.stage.full .ctl { width: 44px; height: 44px; font-size: 22px; }
+@media (max-width: 560px) {
+  .play-overlay { width: 64px; height: 64px; font-size: 26px; }
+  .controls { gap: 6px; padding: 18px 6px 6px; }
+  .ctl-time { font-size: 12px; }
 }
