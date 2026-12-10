@@ -55,7 +55,44 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
   const [playing, setPlaying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [clapped, setClapped] = useState(false);
+  const [full, setFull] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+
+  // Full screen: native Fullscreen API where available (Android/desktop), plus a CSS
+  // fallback (iPhone Safari can't fullscreen a div). Portrait phones get the stage rotated.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && exitFull();
+    const onChange = () => !document.fullscreenElement && setFull(false);
+    addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onChange);
+    document.body.style.overflow = "hidden";
+    return () => {
+      removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onChange);
+      document.body.style.overflow = "";
+    };
+  }, [full]);
+
+  async function enterFull() {
+    setFull(true);
+    play();
+    try {
+      await stageRef.current?.requestFullscreen?.();
+      await (screen.orientation as any)?.lock?.("landscape");
+    } catch {
+      /* CSS fallback stays on */
+    }
+  }
+
+  function exitFull() {
+    setFull(false);
+    try {
+      (screen.orientation as any)?.unlock?.();
+    } catch {}
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
 
   useEffect(() => {
     if (autoFocus && n) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -102,13 +139,23 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
 
   return (
     <div className="player" ref={ref}>
-      <div className="stage" onClick={play}>
+      <div className={`stage${full ? " full" : ""}`} ref={stageRef} onClick={play}>
         <Stage n={n} playKey={playKey} />
         {!playing && (
           <button className="play-overlay" aria-label="Play">
             ▶
           </button>
         )}
+        <button
+          className="fs-btn"
+          aria-label={full ? "Exit full screen" : "Full screen"}
+          onClick={(e) => {
+            e.stopPropagation();
+            full ? exitFull() : enterFull();
+          }}
+        >
+          {full ? "✕" : "⛶"}
+        </button>
       </div>
       {n.audio_url && (
         <audio
@@ -128,6 +175,7 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
           👏 {n.claps}
         </button>
         <button onClick={share}>{copied ? "Link copied!" : "🔗 Share"}</button>
+        <button onClick={enterFull}>⛶ Full screen</button>
       </div>
     </div>
   );
