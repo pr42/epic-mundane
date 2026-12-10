@@ -136,7 +136,7 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
   const [dur, setDur] = useState(0);
   const [showUi, setShowUi] = useState(true);
   const hideTimer = useRef<number | undefined>(undefined);
-  const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [clapped, setClapped] = useState(false);
   const [full, setFull] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -234,21 +234,6 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
 
-  async function share() {
-    const url = `${location.origin}/n/${n!.id}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: n!.title, text: `"${n!.prompt}" — narrated like an epic`, url });
-        return;
-      } catch {
-        /* fall through to copy */
-      }
-    }
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
-
   async function clap() {
     setN({ ...n!, claps: n!.claps + 1 });
     setClapped(true);
@@ -334,8 +319,15 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
         <button onClick={clap} className={clapped ? "pop" : ""}>
           👏 {n.claps}
         </button>
-        <button onClick={share}>{copied ? "Link copied!" : "🔗 Share"}</button>
+        <button onClick={() => setSharing(true)}>🔗 Share</button>
       </div>
+      {sharing && (
+        <QrModal
+          url={`${location.origin}/n/${n.id}`}
+          title={`🎬 Scan to watch “${n.title}”`}
+          onClose={() => setSharing(false)}
+        />
+      )}
     </div>
   );
 }
@@ -557,17 +549,14 @@ function Footer() {
   );
 }
 
-function QrShare({ narration }: { narration: boolean }) {
-  const [open, setOpen] = useState(false);
+function QrModal({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  const url = narration ? location.href : location.origin;
   const qr = useQr(url, 640);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [onClose]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -576,25 +565,37 @@ function QrShare({ narration }: { narration: boolean }) {
     } catch {}
   };
   return (
+    <div className="qr-modal" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="qr-card" onClick={(e) => e.stopPropagation()}>
+        <div className="qr-title">{title}</div>
+        {qr && <img className="qr-big" src={qr} alt={`QR code for ${url}`} />}
+        <div className="qr-url">{url.replace(/^https?:\/\//, "")}</div>
+        <div className="qr-actions">
+          <button onClick={copy}>{copied ? "✅ Copied" : "🔗 Copy link"}</button>
+          {"share" in navigator && (
+            <button onClick={() => navigator.share({ title: "Epic Narrator", url }).catch(() => {})}>📤 Share</button>
+          )}
+          <button onClick={onClose}>✕ Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QrShare({ narration }: { narration: boolean }) {
+  const [open, setOpen] = useState(false);
+  const url = narration ? location.href : location.origin;
+  return (
     <>
       <button className="qr-fab" onClick={() => setOpen(true)} aria-label="Show QR code">
         <span>▦</span> QR
       </button>
       {open && (
-        <div className="qr-modal" onClick={() => setOpen(false)} role="dialog" aria-modal="true">
-          <div className="qr-card" onClick={(e) => e.stopPropagation()}>
-            <div className="qr-title">{narration ? "🎬 Scan to watch this one" : "🎤 Scan to narrate your boring moment"}</div>
-            {qr && <img className="qr-big" src={qr} alt={`QR code for ${url}`} />}
-            <div className="qr-url">{url.replace(/^https?:\/\//, "")}</div>
-            <div className="qr-actions">
-              <button onClick={copy}>{copied ? "✅ Copied" : "🔗 Copy link"}</button>
-              {"share" in navigator && (
-                <button onClick={() => navigator.share({ title: "Epic Narrator", url }).catch(() => {})}>📤 Share</button>
-              )}
-              <button onClick={() => setOpen(false)}>✕ Close</button>
-            </div>
-          </div>
-        </div>
+        <QrModal
+          url={url}
+          title={narration ? "🎬 Scan to watch this one" : "🎤 Scan to narrate your boring moment"}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );
