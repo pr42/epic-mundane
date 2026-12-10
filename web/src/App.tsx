@@ -197,6 +197,29 @@ function Wall({ onPick }: { onPick: (n: Narration) => void }) {
   );
 }
 
+// The crowd favourite (most claps, newest on ties) as a ready-to-play example.
+function Featured() {
+  const [n, setN] = useState<Narration | null>(null);
+  useEffect(() => {
+    supabase
+      .from("narrations")
+      .select(COLUMNS)
+      .eq("status", "done")
+      .order("claps", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => data && setN(data as Narration));
+  }, []);
+  if (!n) return null;
+  return (
+    <section className="featured">
+      <div className="featured-label">🍿 Tonight's feature · tap to play</div>
+      <Player key={n.id} initial={n} />
+    </section>
+  );
+}
+
 function Home() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -238,6 +261,9 @@ function Home() {
           🎬 EPIC <span>NARRATOR</span>
         </h1>
         <p>Your most boring moment, narrated like a blockbuster.</p>
+      </header>
+      <Featured />
+      <header className="hero hero-how">
         <ol className="how">
           <li>✍️ Type something mundane</li>
           <li>🧠 Claude writes an overdramatic script</li>
@@ -322,8 +348,56 @@ function Footer() {
   );
 }
 
+function QrShare({ narration }: { narration: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const url = narration ? location.href : location.origin;
+  const qr = useQr(url, 640);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [open]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
+  return (
+    <>
+      <button className="qr-fab" onClick={() => setOpen(true)} aria-label="Show QR code">
+        <span>▦</span> QR
+      </button>
+      {open && (
+        <div className="qr-modal" onClick={() => setOpen(false)} role="dialog" aria-modal="true">
+          <div className="qr-card" onClick={(e) => e.stopPropagation()}>
+            <div className="qr-title">{narration ? "🎬 Scan to watch this one" : "🎤 Scan to narrate your boring moment"}</div>
+            {qr && <img className="qr-big" src={qr} alt={`QR code for ${url}`} />}
+            <div className="qr-url">{url.replace(/^https?:\/\//, "")}</div>
+            <div className="qr-actions">
+              <button onClick={copy}>{copied ? "✅ Copied" : "🔗 Copy link"}</button>
+              {"share" in navigator && (
+                <button onClick={() => navigator.share({ title: "Epic Narrator", url }).catch(() => {})}>📤 Share</button>
+              )}
+              <button onClick={() => setOpen(false)}>✕ Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function App() {
   if (/^\/wall\/?$/.test(location.pathname)) return <Projector />;
   const m = location.pathname.match(/^\/n\/([0-9a-f-]{36})/i);
-  return <main>{m ? <SharePage id={m[1]} /> : <Home />}</main>;
+  return (
+    <main>
+      <QrShare narration={!!m} />
+      {m ? <SharePage id={m[1]} /> : <Home />}
+    </main>
+  );
 }

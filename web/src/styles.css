@@ -521,3 +521,45 @@ button:disabled { opacity: 0.5; cursor: default; }
 .sketching .stage-status { animation: pop 0.3s ease-out; }
 
 .voice-tag { color: var(--gold); font-weight: 700; }
+
+/* Floating QR share */
+.qr-fab {
+  position: fixed; top: 14px; right: 14px; z-index: 50;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--gold);
+  background: rgba(10, 10, 16, 0.85); color: var(--gold); font-weight: 700; font-size: 15px;
+  backdrop-filter: blur(6px); cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.5);
+}
+.qr-fab span { font-size: 18px; line-height: 1; }
+.qr-fab:hover { background: var(--gold); color: #111; }
+.qr-modal {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  background: rgba(0, 0, 0, 0.82); padding: 16px; animation: qrfade .15s ease-out;
+}
+@keyframes qrfade { from { opacity: 0; } }
+.qr-card {
+  background: #15151d; border: 1px solid rgba(255,255,255,.12); border-radius: 18px;
+  padding: 22px; width: min(92vw, 520px); text-align: center;
+}
+.qr-title { color: var(--text); font-weight: 800; font-size: 20px; margin-bottom: 14px; }
+.qr-big {
+  width: min(78vw, 70vh, 440px); height: auto; aspect-ratio: 1; display: block; margin: 0 auto;
+  background: #fff; border-radius: 12px; padding: 10px; box-sizing: border-box; image-rendering: pixelated;
+}
+.qr-url { color: var(--gold); font-weight: 700; font-size: 18px; margin: 14px 0; word-break: break-all; }
+.qr-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.qr-actions button {
+  padding: 9px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15);
+  background: rgba(255,255,255,.06); color: var(--text); font-size: 15px; cursor: pointer;
+}
+@media (max-width: 560px) { .qr-fab { top: 10px; right: 10px; padding: 6px 11px; font-size: 14px; } }
+
+/* Featured example under the tagline */
+.featured { max-width: 640px; margin: 18px auto 0; }
+.featured .player { margin: 6px 0 0; }
+.featured-label { color: var(--gold); font-weight: 700; font-size: 14px; text-align: center; letter-spacing: .5px; }
+.hero-how { margin-top: 0; }
+@media (max-width: 560px) {
+  .featured .narration { display: none; }
+  .featured .film-title { font-size: 24px; }
+}
