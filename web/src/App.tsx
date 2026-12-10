@@ -404,19 +404,24 @@ function Wall({ onPick }: { onPick: (n: Narration) => void }) {
   );
 }
 
-// The crowd favourite (most claps, newest on ties) as a ready-to-play example.
+// Pinned headline example ("The Escape Sequence"); falls back to the crowd favourite.
+const FEATURED_ID = "93a633dc-64fb-4c71-932e-37bcfb6311be";
+
 function Featured() {
   const [n, setN] = useState<Narration | null>(null);
   useEffect(() => {
-    supabase
+    fetchOne(FEATURED_ID).then((pinned) => {
+      if (pinned?.status === "done") return setN(pinned);
+      supabase
       .from("narrations")
       .select(COLUMNS)
       .eq("status", "done")
       .order("claps", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle()
-      .then(({ data }) => data && setN(data as Narration));
+        .maybeSingle()
+        .then(({ data }) => data && setN(data as Narration));
+    });
   }, []);
   if (!n) return null;
   return (
