@@ -620,3 +620,4 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .instruction { text-align: center; color: var(--muted); font-size: 16px; margin: 22px auto 12px; max-width: 560px; }
+.chips .shuffle { border-color: var(--gold); color: var(--gold); }

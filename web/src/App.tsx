@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { COLUMNS, fetchOne, supabase, svgDataUrl, type Narration } from "./supabase";
 import { useQr } from "./qr";
 import { Projector } from "./Projector";
@@ -14,7 +14,80 @@ const EXAMPLES = [
   "Deploying to production on a Friday",
   "Pressing the elevator button that's already lit",
   "Finding a parking spot",
+  "Choosing what to watch on Netflix for 40 minutes",
+  "Replying 'you too' when the waiter says enjoy your meal",
+  "Opening a bag of chips quietly at night",
+  "Searching for the end of the tape roll",
+  "Waiting for the toaster to pop",
+  "Trying to fold a fitted sheet",
+  "Unmuting myself to say 'sorry, you go'",
+  "Walking into a room and forgetting why",
+  "Pulling a push door",
+  "Peeling the plastic off a new screen",
+  "Waiting for the green tick on CI",
+  "Finding the one sock that went missing",
+  "Typing my password wrong three times",
+  "Trying to close all the browser tabs",
+  "Answering 'what do you do' at a networking event",
+  "Microwaving leftovers that are cold in the middle",
+  "Waiting for someone to reply 'typing…'",
+  "Getting the last drop of ketchup out of the bottle",
+  "Sitting in a meeting that could have been an email",
+  "Checking the fridge again hoping for new food",
+  "Assembling IKEA furniture with one screw left over",
+  "Merging a pull request with 47 conflicts",
+  "Waiting for the kettle to boil",
+  "Accidentally liking an old photo",
+  "Restarting the router",
+  "Trying to remember where I parked",
+  "Reading the terms and conditions",
+  "Holding the door for someone who is too far away",
+  "Waiting in line at the coffee shop",
+  "Charging my laptop with 2 minutes left before the demo",
+  "Trying to find the right USB-C cable",
+  "Stepping on a LEGO brick",
+  "Losing the TV remote inside the sofa",
+  "Picking a username that isn't taken",
+  "Running for the bus and missing it by a second",
+  "Opening the fridge, staring, closing it",
+  "Untangling Christmas lights",
+  "Waiting for the pizza delivery",
+  "Doing a CAPTCHA with traffic lights",
+  "Watering a plant that is definitely already dead",
 ];
+
+const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+// Random suggestions, skipping anything someone has already narrated.
+function useSuggestions(count = 4) {
+  const [used, setUsed] = useState<Set<string>>(new Set());
+  const [seed, setSeed] = useState(0);
+  const refresh = () =>
+    supabase
+      .from("narrations")
+      .select("prompt")
+      .order("created_at", { ascending: false })
+      .limit(1000)
+      .then(({ data }) => data && setUsed(new Set(data.map((r) => norm(r.prompt)))));
+  useEffect(() => {
+    refresh();
+  }, []);
+  const picks = useMemo(() => {
+    let pool = EXAMPLES.filter((e) => !used.has(norm(e)));
+    if (pool.length < count) pool = EXAMPLES; // everything's been used: recycle
+    const a = [...pool];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a.slice(0, count);
+  }, [used, seed, count]);
+  const markUsed = (t: string) => {
+    setUsed((u) => new Set(u).add(norm(t)));
+    refresh();
+  };
+  return { picks, shuffle: () => (refresh(), setSeed((x) => x + 1)), markUsed };
+}
 
 const LOADING_LINES = [
   "The narrator is clearing their throat…",
@@ -362,7 +435,8 @@ function Home() {
   const [line, setLine] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState<Narration | null>(null);
-  const [placeholder] = useState(() => EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)]);
+  const { picks, shuffle, markUsed } = useSuggestions(4);
+  const placeholder = picks[0] ?? "Waiting for the kettle to boil";
 
   useEffect(() => {
     if (!busy) return;
@@ -388,6 +462,7 @@ function Home() {
     }
     setCurrent(data as Narration);
     setPrompt("");
+    markUsed(text);
   }
 
   return (
@@ -418,11 +493,14 @@ function Home() {
         <button disabled={busy || prompt.trim().length < 3}>{busy ? "Rolling…" : "Narrate it"}</button>
       </form>
       <div className="chips">
-        {EXAMPLES.slice(0, 4).map((e) => (
+        {picks.slice(1).concat(picks[0] ?? []).map((e) => (
           <button key={e} disabled={busy} onClick={() => submit(e)}>
             {e}
           </button>
         ))}
+        <button className="shuffle" disabled={busy} onClick={shuffle} aria-label="More ideas">
+          🎲 More ideas
+        </button>
       </div>
 
       {busy && (
