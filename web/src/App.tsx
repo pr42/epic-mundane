@@ -3,6 +3,7 @@ import { COLUMNS, fetchOne, supabase, svgDataUrl, type Narration } from "./supab
 import { useQr } from "./qr";
 import { Projector } from "./Projector";
 import { Stage } from "./stage";
+import { WaitingForVoice } from "./waiting";
 
 const EXAMPLES = [
   "Waiting for npm install to finish",
@@ -270,9 +271,16 @@ function Home() {
         ))}
       </div>
 
-      {busy && <div className="loading-line">{LOADING_LINES[line]}</div>}
+      {busy && (
+        <div className="player">
+          <div className="stage">
+            <WaitingForVoice />
+          </div>
+          <div className="loading-line">{LOADING_LINES[line]}</div>
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
-      {current && <Player key={current.id} initial={current} autoFocus />}
+      {current && !busy && <Player key={current.id} initial={current} autoFocus />}
 
       <Wall onPick={(n) => setCurrent(n)} />
       <Footer />

@@ -1,4 +1,5 @@
 import type { Narration } from "./supabase";
+import { WaitingForAnimator } from "./waiting";
 
 export function Stage({ n, playKey }: { n: Narration; playKey: number }) {
   if (n.svg) {
@@ -9,9 +10,11 @@ export function Stage({ n, playKey }: { n: Narration; playKey: number }) {
   return (
     <div className="stage-placeholder">
       <div className="title-card">{n.title}</div>
-      <div className="stage-status">
-        {n.status === "animating" ? "🎨 The animator is sketching furiously…" : "🎞️ (the animator walked off set)"}
-      </div>
+      {n.status === "animating" ? (
+        <WaitingForAnimator />
+      ) : (
+        <div className="stage-status">🎞️ (the animator walked off set)</div>
+      )}
     </div>
   );
 }

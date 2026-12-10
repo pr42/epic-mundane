@@ -53,6 +53,8 @@ Rules:
 - narration: 35-50 spoken words, written to be read aloud. Short punchy sentences. Use pauses ("..."), one dramatic reveal, and a funny anticlimactic final line.
 - The narration is performed by an expressive voice model that understands audio tags in square brackets. Direct the performance with 4-7 tags, each placed right before the words it affects. Make the emotional arc swing wildly for comedy: e.g. open with [Deep, gravelly movie-trailer voice], build with [whispers] or [Building intensity], peak with [shouting] or [gasps], then deflate with [sighs], [deadpan] or [laughs]. Other good tags: [excited], [nervously], [Brief pause], [sarcastic], [crying], [mischievously].
 - Use CAPS on one or two words for emphasis. Never describe emotions outside of brackets (anything outside brackets is spoken aloud).
+- Also add 1-2 sound-effect tags at the biggest dramatic beats, on their own between sentences, e.g. [explosion], [thunder rumbling], [crowd applause], [Gong sounds], [door slams], [dramatic orchestral hit]. Great comic move: a huge sound effect right before the anticlimax, or a lone [clapping] at the very end.
+- Keep voice tags and sound tags clearly different: voice tags describe HOW the narrator speaks; sound tags name a noise in the world. Never put a sound-effect word inside a voice tag.
 - title: a movie-poster title, 2-5 words.
 - visual_plan: 3-4 scenes for a simple cartoon animator, one line each, describing what is on screen in order. Concrete objects and simple characters only.
 - Keep it PG-13 and good-natured. Never name or mock real private individuals.
@@ -173,13 +175,53 @@ async function hashIp(req: Request): Promise<string> {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// ---------- admin: re-voice an existing narration with the expressive model ----------
+async function addTags(narration: string): Promise<string> {
+  const text = await claude({
+    max_tokens: 2000,
+    system: SCRIPT_SYSTEM,
+    output_config: { effort: "low" },
+    messages: [{
+      role: "user",
+      content:
+        `Here is an existing narration. Return it with audio tags inserted following your rules (voice tags plus 1-2 sound-effect tags). ` +
+        `Do not change, add or remove any spoken words; CAPS for emphasis is allowed. Output only the tagged narration.\n\n${narration}`,
+    }],
+  });
+  return text.trim();
+}
+
+async function revoice(id: string) {
+  const { data: row, error } = await supabase.from("narrations")
+    .select("id, title, narration, visual_plan").eq("id", id).single();
+  if (error || !row) throw new Error(`not found: ${id}`);
+  const tagged = await addTags(row.narration);
+  const { audio, model } = await speak(tagged);
+  const durationS = Math.max(6, Math.min(40, audio.byteLength / 16000));
+  const path = `${id}-v4-${Date.now()}.mp3`; // new path, so no stale CDN cache
+  const { error: upErr } = await supabase.storage.from("audio")
+    .upload(path, audio, { contentType: "audio/mpeg" });
+  if (upErr) throw upErr;
+  const audio_url = supabase.storage.from("audio").getPublicUrl(path).data.publicUrl;
+  // Keep the old SVG on screen until the re-timed one is drawn.
+  await supabase.from("narrations").update({ audio_url, duration_s: durationS, status: "animating" }).eq("id", id);
+  EdgeRuntime.waitUntil(animate(id, { title: row.title, narration: row.narration, visual_plan: row.visual_plan ?? "" }, durationS));
+  return { id, model, spoken: tagged, duration_s: durationS };
+}
+
 // ---------- handler ----------
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   try {
-    const { prompt } = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => ({}));
+    const adminToken = Deno.env.get("ADMIN_TOKEN");
+    if (body.revoice) {
+      if (!adminToken || req.headers.get("x-admin-token") !== adminToken) return json({ error: "forbidden" }, 403);
+      return json(await revoice(String(body.revoice)));
+    }
+    const { prompt } = body;
     const moment = typeof prompt === "string" ? prompt.trim() : "";
     if (moment.length < 3 || moment.length > 200) {
       return json({ error: "Describe your moment in 3-200 characters." }, 400);
