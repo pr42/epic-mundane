@@ -197,3 +197,21 @@ button:disabled { opacity: 0.5; cursor: default; }
   .composer { flex-direction: column; }
   .composer button { padding: 14px; }
 }
+
+.how {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  margin: 18px 0 0;
+}
+.how li {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #2a2633;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--muted);
+}

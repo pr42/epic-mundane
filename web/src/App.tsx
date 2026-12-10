@@ -254,6 +254,13 @@ function Home() {
           🎬 EPIC <span>NARRATOR</span>
         </h1>
         <p>Your most boring moment, narrated like a blockbuster.</p>
+        <ol className="how">
+          <li>✍️ Type something mundane</li>
+          <li>🧠 Claude writes an overdramatic script</li>
+          <li>🎙️ ElevenLabs gives it a trailer voice</li>
+          <li>🎨 Claude hand-draws a cartoon to match</li>
+          <li>⚡ Supabase stores it and puts it on the live wall</li>
+        </ol>
       </header>
 
       <form
