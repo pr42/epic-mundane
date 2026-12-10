@@ -331,12 +331,10 @@ function Player({ initial, id, autoFocus }: { initial: Narration | null; id?: st
       <p className="prompt">“{n.prompt}”{n.voice && <span className="voice-tag"> · 🎙️ Narrated by {n.voice}</span>}</p>
       <p className="narration">{n.narration}</p>
       <div className="actions">
-        <button onClick={toggle}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
         <button onClick={clap} className={clapped ? "pop" : ""}>
           👏 {n.claps}
         </button>
         <button onClick={share}>{copied ? "Link copied!" : "🔗 Share"}</button>
-        <button onClick={enterFull}>⛶ Full screen</button>
       </div>
     </div>
   );
