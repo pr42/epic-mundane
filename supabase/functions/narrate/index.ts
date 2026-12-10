@@ -1,0 +1,217 @@
+// Epic Narrator: boring moment -> epic script (Claude) -> voice (ElevenLabs) -> animated SVG (Claude)
+import Anthropic from "npm:@anthropic-ai/sdk";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
+
+const MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
+const VOICE_ID = Deno.env.get("ELEVENLABS_VOICE_ID") ?? "JBFqnCBsd6RMkjVDRZzb";
+const TTS_MODEL = Deno.env.get("ELEVENLABS_MODEL") ?? "eleven_multilingual_v2";
+const RATE_LIMIT = Number(Deno.env.get("RATE_LIMIT_PER_10MIN") ?? "8");
+
+const anthropic = new Anthropic(); // reads ANTHROPIC_API_KEY
+const supabase = createClient(
+  Deno.env.get("SUPABASE_URL")!,
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+);
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors, "Content-Type": "application/json" },
+  });
+
+class RefusalError extends Error {}
+
+// One Claude call. Server-side fallback re-runs a declined request on another model.
+async function claude(params: Record<string, unknown>): Promise<string> {
+  // deno-lint-ignore no-explicit-any
+  const res: any = await anthropic.beta.messages.create({
+    model: MODEL,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    ...params,
+  // deno-lint-ignore no-explicit-any
+  } as any);
+  if (res.stop_reason === "refusal") throw new RefusalError("refused");
+  // deno-lint-ignore no-explicit-any
+  return res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+}
+
+// ---------- Step 1: the script ----------
+const SCRIPT_SYSTEM = `You are the world's most overdramatic narrator: half nature-documentary, half movie-trailer voice.
+The user gives you a mundane, everyday moment. Turn it into an absurdly epic narration.
+
+Rules:
+- narration: 35-50 words, written to be read aloud. Short punchy sentences. Use pauses ("..."), one dramatic reveal, and a funny anticlimactic final line.
+- title: a movie-poster title, 2-5 words.
+- visual_plan: 3-4 scenes for a simple cartoon animator, one line each, describing what is on screen in order. Concrete objects and simple characters only.
+- Keep it PG-13 and good-natured. Never name or mock real private individuals.
+- If the moment is hateful, sexual, or cruel, narrate instead the narrator's dignified refusal to narrate such a thing.`;
+
+type Script = { title: string; narration: string; visual_plan: string };
+
+async function writeScript(prompt: string): Promise<Script> {
+  const text = await claude({
+    max_tokens: 4000,
+    system: SCRIPT_SYSTEM,
+    output_config: {
+      effort: "low",
+      format: {
+        type: "json_schema",
+        schema: {
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            narration: { type: "string" },
+            visual_plan: { type: "string" },
+          },
+          required: ["title", "narration", "visual_plan"],
+          additionalProperties: false,
+        },
+      },
+    },
+    messages: [{ role: "user", content: `The moment: ${prompt}` }],
+  });
+  return JSON.parse(text);
+}
+
+// ---------- Step 2: the voice ----------
+async function speak(text: string): Promise<Uint8Array> {
+  const res = await fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}?output_format=mp3_44100_128`,
+    {
+      method: "POST",
+      headers: {
+        "xi-api-key": Deno.env.get("ELEVENLABS_API_KEY")!,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+      },
+      body: JSON.stringify({
+        text,
+        model_id: TTS_MODEL,
+        voice_settings: { stability: 0.35, similarity_boost: 0.8, style: 0.6 },
+      }),
+    },
+  );
+  if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${await res.text()}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+// ---------- Step 3: the animation ----------
+const SVG_SYSTEM = `You are a cartoon animator who works only in hand-written SVG + CSS.
+You will be given a narration, a scene plan and a duration. Output ONE self-contained animated SVG and nothing else: no prose, no markdown fences.
+
+Hard requirements:
+- Root: <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">.
+- Cinematic look: black letterbox bars top and bottom (about 70px each), a colorful flat-cartoon scene between them.
+- Animate ONLY with CSS @keyframes inside a <style> element. Every animation uses the same total duration D (given) with "infinite", and staggers scenes using keyframe percentages, so the whole film loops in sync with the audio. Scene changes = opacity fades between groups.
+- Characters and props from simple shapes (circles, rects, paths); expressive eyes and exaggerated motion (bounce, shake, zoom, dramatic spotlight) make it funny.
+- In the first ~10% show the title as a big bold title card, then the scenes in order.
+- Use transform-box: fill-box; transform-origin: center; on animated groups.
+- No <script>, no event handlers, no external images, links or fonts (use font-family: Impact, Arial Black, sans-serif). No <foreignObject>.
+- Keep it under 12,000 characters.`;
+
+function sanitizeSvg(raw: string): string | null {
+  const m = raw.match(/<svg[\s\S]*<\/svg>/i);
+  if (!m) return null;
+  return m[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href\s*=\s*["'])\s*(javascript|https?):[^"']*/gi, "$1#");
+}
+
+async function animate(id: string, s: Script, durationS: number) {
+  try {
+    const raw = await claude({
+      max_tokens: 16000,
+      system: SVG_SYSTEM,
+      output_config: { effort: "medium" },
+      messages: [{
+        role: "user",
+        content: `Title: ${s.title}\nNarration: ${s.narration}\nScene plan:\n${s.visual_plan}\nDuration D: ${durationS.toFixed(1)}s`,
+      }],
+    });
+    const svg = sanitizeSvg(raw);
+    await supabase.from("narrations")
+      .update(svg ? { svg, status: "done" } : { status: "failed" })
+      .eq("id", id);
+  } catch (e) {
+    console.error("animate failed", e);
+    await supabase.from("narrations").update({ status: "failed" }).eq("id", id);
+  }
+}
+
+// ---------- helpers ----------
+async function hashIp(req: Request): Promise<string> {
+  const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("epic-narrator:" + ip));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------- handler ----------
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+
+  try {
+    const { prompt } = await req.json().catch(() => ({}));
+    const moment = typeof prompt === "string" ? prompt.trim() : "";
+    if (moment.length < 3 || moment.length > 200) {
+      return json({ error: "Describe your moment in 3-200 characters." }, 400);
+    }
+
+    // Rate limit per IP
+    const ipHash = await hashIp(req);
+    const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { count } = await supabase.from("request_log")
+      .select("id", { count: "exact", head: true })
+      .eq("ip_hash", ipHash).gte("created_at", since);
+    if ((count ?? 0) >= RATE_LIMIT) {
+      return json({ error: "The narrator needs a moment to recover. Try again in a few minutes." }, 429);
+    }
+    await supabase.from("request_log").insert({ ip_hash: ipHash });
+
+    const script = await writeScript(moment);
+    const audio = await speak(script.narration);
+    // mp3 at 128 kbps -> 16,000 bytes per second
+    const durationS = Math.max(6, Math.min(40, audio.byteLength / 16000));
+
+    const id = crypto.randomUUID();
+    const path = `${id}.mp3`;
+    const { error: upErr } = await supabase.storage.from("audio")
+      .upload(path, audio, { contentType: "audio/mpeg" });
+    if (upErr) throw upErr;
+    const audio_url = supabase.storage.from("audio").getPublicUrl(path).data.publicUrl;
+
+    const { data: row, error } = await supabase.from("narrations").insert({
+      id,
+      prompt: moment,
+      title: script.title,
+      narration: script.narration,
+      visual_plan: script.visual_plan,
+      audio_url,
+      duration_s: durationS,
+      status: "animating",
+    }).select("id, created_at, prompt, title, narration, audio_url, duration_s, svg, status, claps").single();
+    if (error) throw error;
+
+    // Draw the animation after responding, so the voice plays right away.
+    EdgeRuntime.waitUntil(animate(id, script, durationS));
+
+    return json(row);
+  } catch (e) {
+    console.error(e);
+    if (e instanceof RefusalError) {
+      return json({ error: "Even the narrator has limits. Try a different moment." }, 422);
+    }
+    return json({ error: "The narrator choked on their lines. Try again." }, 500);
+  }
+});
